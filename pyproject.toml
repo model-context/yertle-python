@@ -57,6 +57,10 @@ dependencies = [
     # an extra is what the thin-base rule is actually protecting.
     "typer>=0.12",
     "rich>=13.7",
+    # Rich already requires it; declared because the CLI imports it directly,
+    # to parse prose fields with Yertle's Markdown dialect rather than Rich's
+    # default (see `markdown` in cli/_render.py). 2.2 is Rich 13.7's own floor.
+    "markdown-it-py>=2.2",
 ]
 
 [project.optional-dependencies]

@@ -71,10 +71,10 @@ def test_markdown_shows_an_unsupported_construct_as_its_source(
     assert source in plain(out)
 
 
-def test_markdown_never_drops_an_html_block(terminal: io.StringIO) -> None:
+def test_markdown_shows_an_html_block_as_written(terminal: io.StringIO) -> None:
     """Rich's own parser renders nothing at all for this block."""
     out = _shown(terminal, "before\n\n<div>\nkept\n</div>\n\nafter")
-    assert plain(out) == "before <div> kept </div> after"
+    assert _lines(out) == ["before", "", "<div>", "kept", "</div>", "", "after"]
 
 
 def test_markdown_keeps_the_text_of_an_image_and_a_task_list(terminal: io.StringIO) -> None:
@@ -83,17 +83,44 @@ def test_markdown_keeps_the_text_of_an_image_and_a_task_list(terminal: io.String
     assert plain(out) == "!alt (https://example.com/a.png) • [ ] a task"
 
 
-def test_markdown_leaves_a_table_as_text(terminal: io.StringIO) -> None:
+def test_markdown_shows_a_table_as_written(terminal: io.StringIO) -> None:
     out = _shown(terminal, "| a | b |\n|---|---|\n| 1 | 2 |")
-    assert _lines(out) == ["| a | b | |---|---| | 1 | 2 |"]
+    assert _lines(out) == ["| a | b |", "|---|---|", "| 1 | 2 |"]
 
 
-def test_markdown_joins_single_newlines_into_one_paragraph(
+# A single newline is a line break (DESIGN.md, "A single newline is a line
+# break"): what keeps a description written as plain lines looking as typed.
+
+
+def test_markdown_keeps_a_single_newline_as_a_line_break(terminal: io.StringIO) -> None:
+    out = _shown(terminal, "Line one\nLine two\n\nNext paragraph")
+    assert _lines(out) == ["Line one", "Line two", "", "Next paragraph"]
+
+
+def test_markdown_breaks_lines_inside_a_list_item_and_a_blockquote(
     terminal: io.StringIO,
 ) -> None:
-    """CommonMark: a paragraph break is a blank line (DESIGN.md, "The dialect")."""
-    out = _shown(terminal, "Line one\nLine two\n\nNext paragraph")
-    assert _lines(out) == ["Line one Line two", "", "Next paragraph"]
+    out = _shown(terminal, "- one\n  continued\n- two\n\n> quoted\n> again")
+    assert [plain(line) for line in _lines(out) if line] == [
+        "• one",
+        "continued",
+        "• two",
+        "▌ quoted",
+        "▌ again",
+    ]
+
+
+@pytest.mark.parametrize("source", ["hard  \nbreak", "hard\\\nbreak"])
+def test_markdown_gives_a_commonmark_hard_break_exactly_one_break(
+    terminal: io.StringIO, source: str
+) -> None:
+    assert _lines(_shown(terminal, source)) == ["hard", "break"]
+
+
+def test_markdown_shows_code_as_written(terminal: io.StringIO) -> None:
+    """Line breaks apply to prose only: a fence keeps its lines, a span its space."""
+    out = _shown(terminal, "```\nfirst\nsecond\n```\n\n`in\nline`")
+    assert [plain(line) for line in _lines(out) if plain(line)] == ["first", "second", "in line"]
 
 
 @pytest.mark.parametrize(

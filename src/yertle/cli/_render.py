@@ -160,6 +160,14 @@ def markdown(text: str) -> None:
     # drops it and nobody can see where a link goes before following it.
     rendered = Markdown(text, hyperlinks=False)
     rendered.parsed = _PROSE.parse(text)
+    # A single newline is a line break in this dialect, as on GitHub, so a
+    # description typed as plain lines keeps them. markdown-it's `breaks`
+    # option only changes its HTML output, so the tokens are retyped here.
+    # Code never contains a soft break, and so is shown as written.
+    for block in rendered.parsed:
+        for token in block.children or ():
+            if token.type == "softbreak":
+                token.type = "hardbreak"
     Console().print(rendered)
 
 
