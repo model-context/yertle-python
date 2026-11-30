@@ -15,6 +15,7 @@ from yertle.cli._context import (
     public_fallback_hint,
     validate_org,
 )
+from yertle.cli._description import DescriptionFileOption, resolve_description
 from yertle.cli._errors import api_errors, die
 from yertle.cli._render import (
     FORMAT_EPILOG,
@@ -210,13 +211,18 @@ def create_org(
         str | None,
         typer.Option("--description", "-d", help="What this organization is for."),
     ] = None,
+    description_file: DescriptionFileOption = None,
     fmt: FormatOption = Format.TABLE,
 ) -> None:
     """Create an organization.
 
     You become its owner. The backend also creates a [bold]Root[/bold] node for it —
     that is the node everything else hangs off, so its id is printed too.
+
+    For a description longer than a line, --description-file takes it from a
+    file, or from stdin with '-', so the shell never sees its Markdown.
     """
+    description = resolve_description(description, description_file)
     with api_errors():
         org = yertle.orgs.create(name, description=description)
 
@@ -242,18 +248,21 @@ def update_org(
         str | None,
         typer.Option("--description", "-d", help="New description. Pass '' to clear it."),
     ] = None,
+    description_file: DescriptionFileOption = None,
     fmt: FormatOption = Format.TABLE,
 ) -> None:
     """Rename an organization, or change its description.
 
     Only what you pass is changed; anything you leave out is untouched. An
     empty --description clears the description, which is different from
-    omitting the option.
+    omitting the option. So does an empty --description-file, which takes
+    the description from a file, or from stdin with '-'.
     """
     if validate_org(org_id.strip()) == ALL_ORGS:
         die(f"`orgs update` needs one organization id, not '{ALL_ORGS}'.")
+    description = resolve_description(description, description_file)
     if name is None and description is None:
-        die("Nothing to change. Pass --name, --description, or both.")
+        die("Nothing to change. Pass --name, --description or --description-file.")
 
     with api_errors():
         org = yertle.orgs.update(org_id.strip(), name=name, description=description)
