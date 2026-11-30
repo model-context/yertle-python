@@ -6,6 +6,7 @@ watches for, so the branch lives here and commands only describe their columns.
 """
 
 import json
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -13,7 +14,9 @@ from pathlib import Path
 from typing import Annotated, Any, Generic, Literal, Protocol, TypeVar, runtime_checkable
 
 import typer
+from markdown_it import MarkdownIt
 from rich.console import Console
+from rich.markdown import Markdown
 from rich.table import Table
 
 from yertle._ids import MIN_SHORT_ID
@@ -129,6 +132,37 @@ def fields(rows: Sequence[tuple[str, str]], *, indent: str = "  ") -> None:
         console.print(f"{indent}[bold]{label:<{width}}[/bold]  {value}", soft_wrap=True)
 
 
+# The dialect every prose field is written in (yertle
+# `docs/notes/features/markdown_text/DESIGN.md`): CommonMark plus
+# strikethrough, with raw HTML and images switched off, and tables never
+# switched on. An unsupported construct then stays ordinary text and prints as
+# its source. Rich's own parser leaves HTML on and has nowhere to put it, so a
+# `<div>` block vanished from the output entirely.
+_PROSE = MarkdownIt("commonmark", {"html": False}).enable("strikethrough").disable("image")
+
+
+def markdown(text: str) -> None:
+    """Print a Markdown prose field: rendered in a terminal, verbatim otherwise.
+
+    Verbatim is the contract for machine output — a pipe, a file or a test
+    runner gets the stored text byte for byte, exactly what `typer.echo`
+    printed before descriptions were Markdown.
+
+    Asks the stream rather than `Console.is_terminal`, which `FORCE_COLOR`
+    turns on: that variable asks for colour, and must not reflow what a script
+    is reading.
+    """
+    if not sys.stdout.isatty():
+        typer.echo(text)
+        return
+    # hyperlinks=False prints a link as `text (url)`. The default hides the
+    # target in an escape sequence, where a terminal without link support
+    # drops it and nobody can see where a link goes before following it.
+    rendered = Markdown(text, hyperlinks=False)
+    rendered.parsed = _PROSE.parse(text)
+    Console().print(rendered)
+
+
 def short_id(value: object) -> str:
     """Abbreviate an id for a table cell, the way git abbreviates a SHA in a listing.
 
@@ -163,6 +197,7 @@ __all__ = [
     "display_path",
     "dump_json",
     "fields",
+    "markdown",
     "render",
     "short_id",
 ]
