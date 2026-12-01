@@ -24,6 +24,7 @@ from yertle.cli._render import (
     FormatOption,
     dump_json,
     fields,
+    markdown,
     render,
     short_id,
 )
@@ -160,7 +161,8 @@ def show_org(
     typer.echo(f"{org.name}")
     typer.secho(str(org.id), dim=True)
     if description := (org.description or "").strip():
-        typer.echo(f"\n{description}")
+        typer.echo()
+        markdown(description)
 
     typer.echo()
     fields(
@@ -191,7 +193,8 @@ def _show_public_org(
     typer.echo(org.name)
     typer.secho(org.id, dim=True)
     if description := (org.description or "").strip():
-        typer.echo(f"\n{description}")
+        typer.echo()
+        markdown(description)
     typer.echo()
     fields(
         [

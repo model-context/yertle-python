@@ -4,6 +4,7 @@ Both fixtures here exist to stop one test's ambient state leaking into the
 next — or, worse, the developer's own machine leaking into the suite.
 """
 
+import io
 import os
 from collections.abc import Iterator
 from pathlib import Path
@@ -73,3 +74,30 @@ def token(monkeypatch: pytest.MonkeyPatch) -> str:
 def public_api() -> PublicAPI:
     """Serve captured `/public` responses to `yertle.public`. See `tests/_public_api.py`."""
     return install_public_api()
+
+
+class _Terminal(io.StringIO):
+    """A text buffer that answers `isatty()` the way a terminal does."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.fixture
+def terminal(monkeypatch: pytest.MonkeyPatch) -> io.StringIO:
+    """An 80-column colour terminal to print to: `with redirect_stdout(terminal):`.
+
+    Rich and Click both decide how to print by asking the stream and the
+    environment, so this changes what they are asked rather than patching the
+    code that asks: a real `Console` does the rendering. `CliRunner` cannot
+    stand in here — its stdout is never a terminal — so a test using this
+    calls the app directly.
+
+    The test redirects stdout itself because pytest reinstalls its own capture
+    stream after fixtures are set up, undoing a redirect made here.
+    """
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setenv("COLUMNS", "80")
+    for var in ("NO_COLOR", "FORCE_COLOR", "TTY_COMPATIBLE"):
+        monkeypatch.delenv(var, raising=False)
+    return _Terminal()
