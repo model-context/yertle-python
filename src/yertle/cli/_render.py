@@ -17,7 +17,9 @@ import typer
 from markdown_it import MarkdownIt
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.table import Table
+from rich.text import Text
 
 from yertle._ids import MIN_SHORT_ID
 
@@ -67,6 +69,11 @@ class Column(Generic[T]):
     no_wrap: bool = False
     # Counts read better right-aligned; Rich defaults every column to left.
     justify: Literal["left", "right", "center"] = "left"
+    # A cell is printed as written unless its column says it is console
+    # markup. Most cells hold text someone stored, and Rich reads `[draft]` in
+    # a string as a style tag: it dropped the word, and a stray `[/draft]`
+    # raised (yertle-python#83).
+    markup: bool = False
 
 
 def dump_json(data: WireModel | Sequence[WireModel]) -> None:
@@ -102,7 +109,7 @@ def render(
         dump_json(rows)
         return
 
-    table = Table(title=title)
+    table = Table(title=escape(title) if title else None)
     for column in columns:
         table.add_column(
             column.header,
@@ -111,7 +118,9 @@ def render(
             justify=column.justify,
         )
     for row in rows:
-        table.add_row(*(column.value(row) for column in columns))
+        table.add_row(
+            *(column.value(row) if column.markup else Text(column.value(row)) for column in columns)
+        )
     Console().print(table)
 
 
@@ -121,6 +130,9 @@ def fields(rows: Sequence[tuple[str, str]], *, indent: str = "  ") -> None:
     The shape every detail view needs — `nodes show`'s tag block and `orgs
     show`'s whole body are both this. Width is measured from the labels rather
     than fixed, so a long one cannot push its value out of the column.
+
+    Values are printed as written: they are names and emails from the API,
+    and must not be read as console markup.
     """
     if not rows:
         return
@@ -129,7 +141,9 @@ def fields(rows: Sequence[tuple[str, str]], *, indent: str = "  ") -> None:
     for label, value in rows:
         # soft_wrap: values are ids, URLs and ARNs, which Rich would otherwise
         # hard-break mid-token to fit the console.
-        console.print(f"{indent}[bold]{label:<{width}}[/bold]  {value}", soft_wrap=True)
+        console.print(
+            f"{indent}[bold]{escape(f'{label:<{width}}')}[/bold]  {escape(value)}", soft_wrap=True
+        )
 
 
 # The dialect every prose field is written in (yertle
@@ -171,6 +185,17 @@ def markdown(text: str) -> None:
     Console().print(rendered)
 
 
+def split_commit_message(message: str) -> tuple[str, str]:
+    """Split a commit message into its subject and its body.
+
+    The split is positional, as in git: the first line is the subject, plain
+    text for one-line views, and whatever follows is the body, which is
+    Markdown. The blank lines that separate the two belong to neither.
+    """
+    subject, _, body = message.replace("\r\n", "\n").partition("\n")
+    return subject.strip(), body.strip("\n")
+
+
 def short_id(value: object) -> str:
     """Abbreviate an id for a table cell, the way git abbreviates a SHA in a listing.
 
@@ -208,4 +233,5 @@ __all__ = [
     "markdown",
     "render",
     "short_id",
+    "split_commit_message",
 ]

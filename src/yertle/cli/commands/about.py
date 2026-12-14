@@ -110,6 +110,20 @@ services connect, and where things live.
       appearing in lists, the tree and search. There is no undelete. A
       node with parents or children is refused — detach it first.
 
+  yertle nodes create "<title>" --description-file NOTES.md
+  yertle prs create <node-id> "<title>" --source <branch> -F -
+
+      Org, node and pull request descriptions, and the body of a commit
+      message (everything after its first line), are Markdown: CommonMark
+      plus ~~strikethrough~~. A single newline is a line break; raw HTML and
+      images are not rendered. Titles, names and a commit's first line are
+      plain text.
+
+      --description-file (-F) reads a description from a file, or from stdin
+      with '-', so the shell never sees its backticks and dollar signs.
+      Descriptions render in a terminal; piped output and --format json
+      carry the stored text unchanged.
+
   A new node is created [bold]unattached[/bold]: it belongs to the organization but
   sits under no parent, so nodes tree lists it at the top level beside the
   org's root rather than inside the hierarchy. Attaching it to a parent is a

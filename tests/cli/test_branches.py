@@ -190,3 +190,19 @@ def test_node_id_is_validated_on_every_verb(_client, _sync) -> None:
         result = runner.invoke(app, argv)
         assert result.exit_code == 1, argv
         assert "is not a node id" in plain(result.output), argv
+
+
+@patch(
+    _LIST,
+    return_value=BranchListResponse(
+        branches=[_branch("main", message="Add billing\r\n\r\n- **why**: it was missing")],
+        total=1,
+    ),
+)
+@patch("yertle._client.get_client", return_value=object())
+def test_list_shows_only_the_subject_of_the_last_commit(_client, _sync) -> None:
+    """A commit body is Markdown, often several lines: not for a table cell."""
+    result = runner.invoke(app, ["branches", "list", NODE, "--org", ORG])
+    assert result.exit_code == 0, result.output
+    assert "Add billing" in result.output
+    assert "why" not in result.output

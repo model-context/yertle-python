@@ -4,6 +4,7 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from yertle_client.models import OrganizationResponse, PublicOrganizationResponse
 from yertle_client.types import Unset
 
@@ -236,7 +237,7 @@ def create_org(
     # The id leads, matching `nodes create`, so `$(... | head -1)` captures it.
     typer.echo(str(org.id))
     console = Console()
-    console.print(f"[green]✓[/green] Created [bold]{org.name}[/bold]")
+    console.print(f"[green]✓[/green] Created [bold]{escape(org.name)}[/bold]")
     root = org.root_node_id
     if root and not isinstance(root, Unset):
         console.print(f"[dim]  Root node {short_id(root)} — attach nodes to this one.[/dim]")
@@ -275,7 +276,7 @@ def update_org(
         return
 
     console = Console()
-    console.print(f"[green]✓[/green] Updated [bold]{org.name}[/bold]")
+    console.print(f"[green]✓[/green] Updated [bold]{escape(org.name)}[/bold]")
     changed = [
         label
         for label, value in (("name", name), ("description", description))

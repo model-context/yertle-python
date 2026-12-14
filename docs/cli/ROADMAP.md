@@ -111,7 +111,8 @@ issues (model-context/yertle-python#43).
 
 ### Phase 1 — the simple writes — SHIPPED
 
-- `yertle nodes create <title>` with `--description`, `--tag key=value`
+- `yertle nodes create <title>` with `--description` (and, since #80,
+  `--description-file`, as on `prs create`), `--tag key=value`
   (repeatable, matching `nodes search`), `--dir`, `--public-id`, `--message`
 - `yertle nodes delete <id>` with a confirmation prompt and `--yes` to skip it
 - `yertle branches create <name>` / `list` / `delete`, node-scoped

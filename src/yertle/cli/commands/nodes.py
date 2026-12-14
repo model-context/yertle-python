@@ -9,6 +9,7 @@ from typing import Annotated, Any
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.tree import Tree
 from yertle_client.models import (
     HierarchyEntryResponse,
@@ -33,6 +34,7 @@ from yertle.cli._context import (
     resolve_org,
     resolve_public_org,
 )
+from yertle.cli._description import DescriptionFileOption, resolve_description
 from yertle.cli._diff import diff_states, render_diff
 from yertle.cli._errors import api_errors, die
 from yertle.cli._render import (
@@ -41,6 +43,7 @@ from yertle.cli._render import (
     Format,
     FormatOption,
     dump_json,
+    markdown,
     render,
     short_id,
 )
@@ -168,7 +171,7 @@ def _add_branch(
     backend should never produce one, but an infinite recursion in a read-only
     display command is a bad way to find out.
     """
-    branch = tree.add(f"{entry.title}  [dim]{short_id(entry.node_id)}[/dim]")
+    branch = tree.add(f"{escape(entry.title)}  [dim]{short_id(entry.node_id)}[/dim]")
     path = _full_path(entry)
     if not entry.is_directory or path in seen:
         return
@@ -217,7 +220,9 @@ def _build_tree(entries: list[HierarchyEntryResponse], label: str) -> Tree:
     # More than one org in play: give each its own branch, so identical paths
     # in different orgs cannot collide and the reader can tell them apart.
     for (org_id, org_name), org_entries in groups.items():
-        _attach(tree.add(f"[bold]{org_name}[/bold]  [dim]{short_id(org_id)}[/dim]"), org_entries)
+        _attach(
+            tree.add(f"[bold]{escape(org_name)}[/bold]  [dim]{short_id(org_id)}[/dim]"), org_entries
+        )
     return tree
 
 
@@ -265,7 +270,7 @@ def _section(console: Console, title: str, count: int | None = None) -> None:
 
 def _labelled(label: object) -> str:
     """Trailing dim label for a connection, or nothing. Labels are often null."""
-    return f"  [dim]{label}[/dim]" if label else ""
+    return f"  [dim]{escape(str(label))}[/dim]" if label else ""
 
 
 def _listed(value: object) -> builtins.list[Any]:
@@ -275,10 +280,11 @@ def _listed(value: object) -> builtins.list[Any]:
 
 def _render_header(console: Console, doc: NodeTreeDocument) -> None:
     node = doc.state.node
-    console.print(f"[bold]{node.title or '(untitled)'}[/bold]")
-    console.print(f"[dim]{doc.status.node_id} · branch {doc.status.branch}[/dim]")
+    console.print(f"[bold]{escape(node.title or '(untitled)')}[/bold]")
+    console.print(f"[dim]{doc.status.node_id} · branch {escape(str(doc.status.branch))}[/dim]")
     if description := (node.description or "").strip():
-        console.print(f"\n{description}")
+        typer.echo()
+        markdown(description)
 
 
 def _render_tags(console: Console, doc: NodeTreeDocument) -> None:
@@ -292,7 +298,7 @@ def _render_tags(console: Console, doc: NodeTreeDocument) -> None:
         # A tag is {"value": ..., "link": ...}; `link` is usually absent.
         value = entry.get("value", "") if isinstance(entry, dict) else entry
         link = entry.get("link") if isinstance(entry, dict) else None
-        console.print(f"  {key}  [cyan]{value}[/cyan]{_labelled(link)}")
+        console.print(f"  {escape(key)}  [cyan]{escape(str(value))}[/cyan]{_labelled(link)}")
 
 
 def _render_directories(console: Console, doc: NodeTreeDocument) -> None:
@@ -301,7 +307,7 @@ def _render_directories(console: Console, doc: NodeTreeDocument) -> None:
         return
     _section(console, "Directories")
     for path in directories:
-        console.print(f"  {path}")
+        console.print(f"  {escape(str(path))}")
 
 
 def _render_related(console: Console, doc: NodeTreeDocument) -> None:
@@ -320,14 +326,15 @@ def _render_related(console: Console, doc: NodeTreeDocument) -> None:
         _section(console, "Parents", len(parents))
         for parent in parents:
             entry = parent.to_dict()
-            console.print(f"  {entry.get('title', '')}  [dim]{short_id(entry.get('id'))}[/dim]")
+            title = escape(str(entry.get("title", "")))
+            console.print(f"  {title}  [dim]{short_id(entry.get('id'))}[/dim]")
 
     children = _listed(doc.state.visual_properties)
     if children:
         _section(console, "Children", len(children))
         for child in children:
             title = child.field_title if not isinstance(child.field_title, Unset) else None
-            console.print(f"  {title or ''}  [dim]{short_id(child.child_node_id)}[/dim]")
+            console.print(f"  {escape(title or '')}  [dim]{short_id(child.child_node_id)}[/dim]")
 
 
 def _render_connections(console: Console, doc: NodeTreeDocument) -> None:
@@ -343,7 +350,7 @@ def _render_connections(console: Console, doc: NodeTreeDocument) -> None:
     for connection in connections:
         source = connection.field_from_title or short_id(connection.from_child_id)
         target = connection.field_to_title or short_id(connection.to_child_id)
-        console.print(f"  {source} → {target}{_labelled(connection.label)}")
+        console.print(f"  {escape(f'{source} → {target}')}{_labelled(connection.label)}")
 
 
 def _render_boundary(console: Console, doc: NodeTreeDocument) -> None:
@@ -358,7 +365,7 @@ def _render_boundary(console: Console, doc: NodeTreeDocument) -> None:
             # Denormalised with the far end attached, so no lookup is needed.
             other = (edge.get("connected_node") or {}).get("title", "?")
             line = f"{other} → this" if heading == "Ingress" else f"this → {other}"
-            console.print(f"  {line}{_labelled(edge.get('label'))}")
+            console.print(f"  {escape(line)}{_labelled(edge.get('label'))}")
 
 
 def _render_show(doc: NodeTreeDocument) -> None:
@@ -558,10 +565,12 @@ def search_nodes(
             node = nodes_by_id.get(match["node_id"], {})
             if text := (node.get("text_content") or "").strip():
                 console.print(
-                    f"\n[bold]{node.get('title', '')}[/bold]  "
+                    f"\n[bold]{escape(str(node.get('title', '')))}[/bold]  "
                     f"[dim]{short_id(match['node_id'])}[/dim]"
                 )
-                console.print(text)
+                # The text the search index holds for the node, not a prose
+                # field of its own, so it is shown as stored, not rendered.
+                console.print(text, markup=False, highlight=False)
 
 
 @app.command("create")
@@ -570,8 +579,9 @@ def create_node(
     org: SingleOrgOption = None,
     description: Annotated[
         str | None,
-        typer.Option("--description", "-d", help="Node description."),
+        typer.Option("--description", "-d", help="Node description, as Markdown."),
     ] = None,
+    description_file: DescriptionFileOption = None,
     tag: Annotated[
         builtins.list[str] | None,
         typer.Option("--tag", help="Tag to set (key=value, repeatable)."),
@@ -602,7 +612,11 @@ def create_node(
 
         yertle nodes create "Checkout API" \\
             --tag team=backend --tag tier=1 --dir /services --dir /apis
+
+    For a description longer than a line, --description-file takes it from a
+    file, or from stdin with '-', so the shell never sees its Markdown.
     """
+    description = resolve_description(description, description_file)
     org_id = resolve_one_org(org, command="nodes create")
 
     with api_errors():
@@ -625,7 +639,7 @@ def create_node(
     # working as a way to capture it.
     typer.echo(node.id)
     console = Console()
-    console.print(f"[green]✓[/green] Created [bold]{node.title}[/bold]")
+    console.print(f"[green]✓[/green] Created [bold]{escape(node.title)}[/bold]")
     # Say it outright rather than leaving it to be discovered. A node sitting
     # at the top of `nodes tree` beside the org's root looks like a mistake
     # until you know that creating and attaching are separate operations.
@@ -720,8 +734,8 @@ def apply_node(
 
     console = Console()
     console.print(
-        f"Applying to [bold]{current.state.node.title}[/bold] "
-        f"[dim]{short_id(node_id)} · branch {branch}[/dim]"
+        f"Applying to [bold]{escape(current.state.node.title)}[/bold] "
+        f"[dim]{short_id(node_id)} · branch {escape(branch)}[/dim]"
     )
 
     # Drift is worth naming before the diff, because it changes what the
@@ -782,7 +796,7 @@ def _render_push_result(console: Console, result: PushStateResponse) -> None:
     mappings = result.connection_id_mappings
     if mappings is not None and not isinstance(mappings, Unset):
         for temporary, real in (mappings.to_dict() or {}).items():
-            console.print(f"[dim]  connection {temporary} → {short_id(real)}[/dim]")
+            console.print(f"[dim]  connection {escape(temporary)} → {short_id(real)}[/dim]")
 
     # The only signal that a typo was dropped: push stores what it knows and
     # ignores the rest, so a misspelled field fails silently without this.
@@ -790,7 +804,7 @@ def _render_push_result(console: Console, result: PushStateResponse) -> None:
     if ignored and not isinstance(ignored, Unset):
         console.print(f"\n[yellow]![/yellow] Ignored {len(ignored)} unknown key(s):")
         for key in ignored:
-            console.print(f"    {key}")
+            console.print(f"    {escape(key)}")
         console.print(
             "[dim]  These were not stored. A misspelled field looks exactly like this.[/dim]"
         )
@@ -828,7 +842,7 @@ def delete_node(
     counts = doc.status.counts
 
     console = Console()
-    console.print(f"[bold]{title}[/bold] [dim]{short_id(node_id)}[/dim]")
+    console.print(f"[bold]{escape(title)}[/bold] [dim]{short_id(node_id)}[/dim]")
     console.print(
         f"[dim]  {counts.children} child(ren), {counts.parents} parent(s), "
         f"{counts.connections} connection(s) between children[/dim]"
@@ -848,7 +862,7 @@ def delete_node(
         die(f"Not deleted: {result.message}")
     # Say "soft" rather than "deleted": history survives and parent canvases
     # still show it, so a flat "Deleted" would be wrong in two senses.
-    console.print(f"[green]✓[/green] Soft-deleted [bold]{title}[/bold]")
+    console.print(f"[green]✓[/green] Soft-deleted [bold]{escape(title)}[/bold]")
     console.print(
         "[dim]  History is kept; it no longer appears in lists, the tree or search.[/dim]"
     )

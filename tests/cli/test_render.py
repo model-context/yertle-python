@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 import pytest
 
 from tests._output import plain
-from yertle.cli._render import fields, markdown
+from yertle.cli._render import fields, markdown, split_commit_message
 
 
 def test_fields_prints_nothing_for_no_rows(capsys) -> None:
@@ -137,3 +137,26 @@ def test_markdown_stays_verbatim_when_colour_is_forced(capsys, monkeypatch) -> N
     monkeypatch.setenv("FORCE_COLOR", "1")
     markdown("**Bold**")
     assert capsys.readouterr().out == "**Bold**\n"
+
+
+# --- `split_commit_message` ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("message", "subject", "body"),
+    [
+        ("Add billing", "Add billing", ""),
+        ("Add billing\n", "Add billing", ""),
+        ("Add billing\n\nWhy:\n\n- one\n- two", "Add billing", "Why:\n\n- one\n- two"),
+        # git's blank separator line is conventional, not required.
+        ("Add billing\nstraight on", "Add billing", "straight on"),
+        ("Add billing\n\n\n\nBody\n\n", "Add billing", "Body"),
+        ("Add billing\r\n\r\nBody\r\nmore", "Add billing", "Body\nmore"),
+        # Indentation is Markdown (a code block), so only newlines are trimmed.
+        ("Add billing\n\n    code", "Add billing", "    code"),
+        ("", "", ""),
+        ("\n\nBody under an empty subject", "", "Body under an empty subject"),
+    ],
+)
+def test_split_commit_message(message: str, subject: str, body: str) -> None:
+    assert split_commit_message(message) == (subject, body)

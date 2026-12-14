@@ -19,6 +19,7 @@ from enum import StrEnum
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape
 from yertle_client.models import Connection, NodeState, VisualProperty
 from yertle_client.types import Unset
 
@@ -244,8 +245,9 @@ def render_diff(console: Console, diff: StateDiff) -> None:
         for index, change in enumerate(entries):
             mark, colour = _MARK[change.kind]
             label = section if index == 0 else ""
+            detail = escape(change.detail)
             console.print(
-                f"  [bold]{label:<{width}}[/bold]  [{colour}]{mark}[/{colour}] {change.detail}",
+                f"  [bold]{label:<{width}}[/bold]  [{colour}]{mark}[/{colour}] {detail}",
                 soft_wrap=True,
             )
 
