@@ -9,11 +9,13 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from yertle_client.models import PullRequestResponse
 from yertle_client.types import Unset
 
 import yertle
 from yertle.cli._context import NodeIdArgument, NodeOrgOption, resolve_node
+from yertle.cli._description import DescriptionFileOption, resolve_description
 from yertle.cli._errors import api_errors, die
 from yertle.cli._render import (
     FORMAT_EPILOG,
@@ -22,6 +24,7 @@ from yertle.cli._render import (
     FormatOption,
     dump_json,
     fields,
+    markdown,
     render,
     short_id,
 )
@@ -39,9 +42,9 @@ _STATUS_STYLE = {"open": "green", "merged": "magenta", "closed": "red"}
 
 
 def _status(pr: PullRequestResponse) -> str:
-    """Status, with draft called out — a draft open PR is not ready to merge."""
+    """Status as console markup, with draft called out: a draft is not ready to merge."""
     colour = _STATUS_STYLE.get(pr.status, "")
-    text = f"[{colour}]{pr.status}[/{colour}]" if colour else pr.status
+    text = f"[{colour}]{pr.status}[/{colour}]" if colour else escape(pr.status)
     return f"{text} (draft)" if pr.is_draft else text
 
 
@@ -57,7 +60,7 @@ def _optional(value: object) -> str:
 COLUMNS: list[Column[PullRequestResponse]] = [
     Column("#", lambda pr: str(pr.number), style="cyan", no_wrap=True, justify="right"),
     Column("Title", lambda pr: pr.title),
-    Column("Status", _status),
+    Column("Status", _status, markup=True),
     Column("From → To", lambda pr: f"{pr.source_branch} → {pr.target_branch}"),
     Column("Author", lambda pr: _optional(pr.author_email) or pr.author),
 ]
@@ -103,13 +106,14 @@ def show_pr(
         return
 
     console = Console()
-    console.print(f"[bold]#{pr.number} {pr.title}[/bold]")
-    console.print(f"[dim]{_status(pr)} · {pr.source_branch} → {pr.target_branch}[/dim]")
+    console.print(f"[bold]#{pr.number} {escape(pr.title)}[/bold]")
+    console.print(f"[dim]{_status(pr)} · {_branches(pr)}[/dim]")
     description = (pr.description or "").strip() if not isinstance(pr.description, Unset) else ""
     if description:
-        console.print(f"\n{description}")
+        typer.echo()
+        markdown(description)
 
-    console.print()
+    typer.echo()
     fields(
         [
             ("Author", _optional(pr.author_email) or pr.author),
@@ -119,6 +123,11 @@ def show_pr(
             ("Closed by", _optional(pr.closed_by_email)),
         ],
     )
+
+
+def _branches(pr: PullRequestResponse) -> str:
+    """`source → target`, safe to place inside console markup."""
+    return escape(f"{pr.source_branch} → {pr.target_branch}")
 
 
 def _mergeability(pr: PullRequestResponse) -> str:
@@ -151,18 +160,24 @@ def create_pr(
     ] = yertle.nodes.DEFAULT_BRANCH,
     description: Annotated[
         str | None,
-        typer.Option("--description", "-d", help="What this changes and why."),
+        typer.Option("--description", "-d", help="What this changes and why, as Markdown."),
     ] = None,
+    description_file: DescriptionFileOption = None,
     draft: Annotated[bool, typer.Option("--draft", help="Open it as a draft.")] = False,
     fmt: FormatOption = Format.TABLE,
 ) -> None:
-    """Open a pull request from one branch into another."""
+    """Open a pull request from one branch into another.
+
+    For a description longer than a line, --description-file takes it from a
+    file, or from stdin with '-', so the shell never sees its Markdown.
+    """
     # Checked first: it needs no request, and the org lookup does.
     if not source:
         die(
             "`prs create` needs a source branch.\n"
             "  Pass --source <branch>; see `yertle branches list <node-id>`.",
         )
+    description = resolve_description(description, description_file)
     node = resolve_node(node_id, org)
     node_id, org_id = node.node_id, node.org.value
 
@@ -184,8 +199,8 @@ def create_pr(
     # The number leads: it is what `prs show`, `merge` and `close` all take.
     typer.echo(str(pr.number))
     console = Console()
-    console.print(f"[green]✓[/green] Opened [bold]#{pr.number} {pr.title}[/bold]")
-    console.print(f"[dim]  {pr.source_branch} → {pr.target_branch}[/dim]")
+    console.print(f"[green]✓[/green] Opened [bold]#{pr.number} {escape(pr.title)}[/bold]")
+    console.print(f"[dim]  {_branches(pr)}[/dim]")
 
 
 @app.command("merge")
@@ -235,4 +250,4 @@ def close_pr(
     with api_errors():
         pr = yertle.prs.close(number, node_id=node_id, org_id=org_id)
 
-    Console().print(f"[green]✓[/green] Closed [bold]#{pr.number} {pr.title}[/bold]")
+    Console().print(f"[green]✓[/green] Closed [bold]#{pr.number} {escape(pr.title)}[/bold]")

@@ -34,6 +34,19 @@ A push replaces the node's whole state, so `apply` prints a diff every time,
 refuses a change that removes anything unless you pass `--allow-deletes`, and
 will not accept a document that was not produced by a read.
 
+Org, node and pull request descriptions are Markdown (CommonMark plus
+`~~strikethrough~~`; a single newline is a line break; raw HTML and images are
+shown as text), and so is the body of a commit message, after its first line.
+`orgs show`, `nodes show` and `prs show` render a description in a terminal;
+piped output and `--format json` carry the stored text unchanged. Every
+command with `--description` also takes `--description-file` (`-F`), so
+Markdown never has to survive shell quoting:
+
+```bash
+yertle nodes create "Checkout API" --description-file NOTES.md
+yertle prs create <node-id> "Add billing" --source billing -F - < NOTES.md
+```
+
 Two optional extras ship alongside it, neither needed for the CLI:
 
 | Extra | What it adds |

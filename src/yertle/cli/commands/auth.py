@@ -2,6 +2,7 @@
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from yertle.cli._context import ORG_ENV_VAR, explicit_node_org, resolve_org_setting
 from yertle.cli._render import display_path
@@ -95,7 +96,8 @@ def status() -> None:
         # `config.json` across lines on a narrow terminal). Let the terminal
         # wrap instead, so the value stays greppable and copy-pasteable.
         console.print(
-            f"  [bold]{label:<8}[/bold] {value:<{value_width}}  [dim]({source})[/dim]",
+            f"  [bold]{label:<8}[/bold] {escape(f'{value:<{value_width}}')}  "
+            f"[dim]({escape(source)})[/dim]",
             soft_wrap=True,
         )
 

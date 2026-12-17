@@ -9,6 +9,7 @@ import typer
 from dotenv import load_dotenv
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.panel import Panel
 
 from yertle.sre import __version__
@@ -140,7 +141,7 @@ def status() -> None:
     """
     for result in probe_all():
         icon = "[green]✓[/green]" if result.ok else "[red]✗[/red]"
-        console.print(f"  {icon} [bold]{result.name:<22}[/bold] {result.detail}")
+        console.print(f"  {icon} [bold]{result.name:<22}[/bold] {escape(result.detail)}")
 
 
 # ---------------------------------------------------------------------------
@@ -163,7 +164,7 @@ def _load_settings(*, model: str | None, max_iterations: int | None) -> Settings
     # .env, and the user-facing behavior should not depend on which. The error
     # is reported, never swallowed — that is what the rule exists to prevent.
     except Exception as exc:  # noqa: BLE001
-        err_console.print(f"[red]Configuration error:[/red] {exc}")
+        err_console.print(f"[red]Configuration error:[/red] {escape(str(exc))}")
         sys.exit(2)
 
 
@@ -207,7 +208,7 @@ def _stream(agent: Any, inputs: dict[str, Any], config: dict[str, Any]) -> None:
                         call.get("name") if isinstance(call, dict) else getattr(call, "name", "?")
                     )
                     args = call.get("args") if isinstance(call, dict) else getattr(call, "args", {})
-                    console.print(f"[dim]→ {name}({args})[/dim]")
+                    console.print(f"[dim]→ {escape(f'{name}({args})')}[/dim]")
                 continue
             content = getattr(latest, "content", "")
             if isinstance(content, str) and content and content != last_text:

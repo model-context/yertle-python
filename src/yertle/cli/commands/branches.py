@@ -10,6 +10,7 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from yertle_client.models import BranchResponse
 from yertle_client.types import Unset
 
@@ -24,6 +25,7 @@ from yertle.cli._render import (
     dump_json,
     render,
     short_id,
+    split_commit_message,
 )
 
 app = typer.Typer(
@@ -41,11 +43,18 @@ def _optional(value: object) -> str:
     return str(value)
 
 
+def _subject(message: object) -> str:
+    """A commit message's subject line, or a dash when there is no message."""
+    return split_commit_message(message)[0] if isinstance(message, str) and message else "—"
+
+
 COLUMNS: list[Column[BranchResponse]] = [
     Column("Branch", lambda b: b.name, style="cyan", no_wrap=True),
     Column("Head", lambda b: short_id(b.head_commit), no_wrap=True),
     Column("Base", lambda b: _optional(b.base_branch)),
-    Column("Last commit", lambda b: _optional(b.head_commit_message)),
+    # The subject alone: a commit's body is Markdown, often several lines of
+    # it, and has no place in a table cell.
+    Column("Last commit", lambda b: _subject(b.head_commit_message)),
 ]
 
 
@@ -95,7 +104,9 @@ def create_branch(
         return
 
     console = Console()
-    console.print(f"[green]✓[/green] Created branch [bold]{branch.name}[/bold] from {base}")
+    console.print(
+        f"[green]✓[/green] Created branch [bold]{escape(branch.name)}[/bold] from {escape(base)}"
+    )
     console.print(f"[dim]  at {short_id(branch.head_commit)}[/dim]")
 
 
@@ -127,4 +138,4 @@ def delete_branch(
     with api_errors():
         message = yertle.branches.delete(name, node_id=node_id, org_id=org_id, force=force)
 
-    Console().print(f"[green]✓[/green] {message}")
+    Console().print(f"[green]✓[/green] {escape(message)}")

@@ -1,23 +1,32 @@
-"""Tests for `--description-file` on `orgs create` and `orgs update`.
+"""Tests for `--description-file` on every command that takes a description.
 
 The option exists because Markdown does not survive a shell argument, so the
 assertions are on the request body the SDK sends: what matters is that the
 file's text arrives unchanged, not that the command exits 0.
 
 Mocks the wire layer, like `test_orgs.py`, so the real CLI → `yertle.orgs` →
-`yertle_client` path runs. The response is the captured `/orgs/{id}` payload.
+`yertle_client` path runs. The org response is the captured `/orgs/{id}`
+payload. The node and pull request responses at the end are built by hand
+from the generated models: nothing is read from them but an id and a title.
 """
 
+import datetime
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from typer.testing import CliRunner
-from yertle_client.models import OrganizationResponse
+from yertle_client.models import (
+    CreatePRResponse,
+    NodeResponse,
+    OrganizationResponse,
+    PullRequestResponse,
+)
 from yertle_client.types import UNSET
 
 from tests._orgs import CAPTURED_DETAIL, ORG_ID
 from tests._output import plain
+from tests._public_api import location
 from yertle.cli.main import app
 
 runner = CliRunner()
@@ -201,5 +210,111 @@ def test_update_with_nothing_names_the_new_option(update) -> None:
 @pytest.mark.parametrize("verb", ["create", "update"])
 def test_help_shows_the_option(verb: str) -> None:
     text = plain(runner.invoke(app, ["orgs", verb, "--help"]).output)
+    assert "--description-file" in text
+    assert "'-' reads stdin" in text
+
+
+# --- `nodes create` and `prs create` -------------------------------------------
+#
+# The same option and the same resolver as `orgs`, so these pin the wiring:
+# that each command sends what the file holds, and refuses the same mistakes.
+
+NODE_ID = "11111111-2222-3333-4444-555555555555"
+_NOW = datetime.datetime(2026, 10, 16, tzinfo=datetime.UTC)
+
+NODES_CREATE = ["nodes", "create", "Checkout API", "--org", ORG_ID]
+PRS_CREATE = ["prs", "create", NODE_ID, "Add billing", "--source", "feature-x"]
+OTHER_COMMANDS = pytest.mark.parametrize("command", [NODES_CREATE, PRS_CREATE])
+
+
+@pytest.fixture
+def created():
+    """The wire call behind whichever of the two commands a test runs."""
+    node = NodeResponse(
+        id=NODE_ID,
+        title="Checkout API",
+        description="",
+        org_id=ORG_ID,
+        public_id="checkout-api-abc123",
+        created_by="someone",
+        created_at=_NOW,
+    )
+    pr = PullRequestResponse(
+        id="pr-1",
+        node_id=NODE_ID,
+        number=1,
+        title="Add billing",
+        source_branch="feature-x",
+        target_branch="main",
+        source_commit="aaaa",
+        target_commit="bbbb",
+        status="open",
+        is_draft=False,
+        author="someone",
+        created_at=_NOW,
+        updated_at=_NOW,
+    )
+    with (
+        patch("yertle._client.get_client", return_value=object()),
+        patch(
+            "yertle.nodes.locate_node_nodes_node_id_get.sync",
+            return_value=location(NODE_ID, ORG_ID),
+        ),
+        patch("yertle.nodes.create_node_orgs_org_id_nodes_post.sync", return_value=node) as nodes,
+        patch("yertle.prs._create.sync", return_value=CreatePRResponse(pr=pr)) as prs,
+    ):
+        yield {"nodes": nodes, "prs": prs}
+
+
+@OTHER_COMMANDS
+def test_nodes_and_prs_create_read_the_description_from_a_file(
+    created, tmp_path: Path, command: list[str]
+) -> None:
+    path = _file(tmp_path, MARKDOWN + "\n")
+    result = runner.invoke(app, [*command, "--description-file", path])
+    assert result.exit_code == 0, result.output
+    assert _sent(created[command[0]]) == MARKDOWN
+
+
+@OTHER_COMMANDS
+def test_nodes_and_prs_create_read_stdin(created, command: list[str]) -> None:
+    result = runner.invoke(app, [*command, "-F", "-"], input=MARKDOWN.encode("utf-8"))
+    assert result.exit_code == 0, result.output
+    assert _sent(created[command[0]]) == MARKDOWN
+
+
+@OTHER_COMMANDS
+def test_nodes_and_prs_create_send_no_description_unless_given(created, command: list[str]) -> None:
+    result = runner.invoke(app, command)
+    assert result.exit_code == 0, result.output
+    assert _sent(created[command[0]]) is UNSET
+
+
+@OTHER_COMMANDS
+def test_nodes_and_prs_create_refuse_both_options(
+    created, tmp_path: Path, command: list[str]
+) -> None:
+    path = _file(tmp_path, "From a file.")
+    result = runner.invoke(app, [*command, "--description", "Inline.", "--description-file", path])
+    assert result.exit_code == 1
+    assert "Pass --description or --description-file, not both." in result.output
+    created[command[0]].assert_not_called()
+
+
+@OTHER_COMMANDS
+def test_nodes_and_prs_create_report_a_missing_file(
+    created, tmp_path: Path, command: list[str]
+) -> None:
+    path = str(tmp_path / "nope.md")
+    result = runner.invoke(app, [*command, "--description-file", path])
+    assert result.exit_code == 1
+    assert f"Cannot read --description-file {path}: No such file or directory" in result.output
+    assert isinstance(result.exception, SystemExit)
+    created[command[0]].assert_not_called()
+
+
+@OTHER_COMMANDS
+def test_nodes_and_prs_create_help_shows_the_option(command: list[str]) -> None:
+    text = plain(runner.invoke(app, [*command[:2], "--help"]).output)
     assert "--description-file" in text
     assert "'-' reads stdin" in text
