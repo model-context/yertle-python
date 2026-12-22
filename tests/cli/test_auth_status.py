@@ -185,6 +185,18 @@ def test_login_names_the_backend_it_saved(
     assert "https://api.dev.yertle.com" in result.output
 
 
+def test_login_points_at_the_tokens_page(
+    isolated_config: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The web app serves token management at /tokens; it was /settings."""
+    monkeypatch.setattr("yertle.cli.commands.login.typer.prompt", lambda *a, **k: "yrt_abc")
+
+    result = runner.invoke(app, ["login", "--api-url", "https://api.dev.yertle.com"])
+
+    assert "https://dev.yertle.com/tokens" in plain(result.output)
+
+
 def test_login_binds_the_token_to_its_backend(
     isolated_config: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -219,8 +231,8 @@ def test_login_stays_vague_when_the_web_url_is_not_derivable(
     result = runner.invoke(app, ["login", "--api-url", "https://yertle.internal.example"])
 
     assert result.exit_code == 0, result.output
-    assert "Settings page of your" in result.output
-    assert "/settings" not in result.output
+    assert "Tokens page of your" in result.output
+    assert "/tokens" not in result.output
 
 
 _DEFAULT_ORG = "8f14e45f-ceea-467a-9575-28db8d0dc4db"
