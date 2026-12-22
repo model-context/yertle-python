@@ -54,15 +54,15 @@ def login(
     against the backend that issued it, so binding them here is what stops a
     dev token being aimed at production later and failing as an opaque 401.
     """
-    settings_url = web_url or _web_url_for(api_url)
-    if settings_url:
+    tokens_url = web_url or _web_url_for(api_url)
+    if tokens_url:
         typer.echo(
-            f"Generate a personal access token at {settings_url.rstrip('/')}/settings, "
+            f"Generate a personal access token at {tokens_url.rstrip('/')}/tokens, "
             "then paste it below.",
         )
     else:
         typer.echo(
-            "Generate a personal access token from the Settings page of your "
+            "Generate a personal access token from the Tokens page of your "
             "Yertle web app, then paste it below.",
         )
     token = typer.prompt("Token", hide_input=True).strip()
