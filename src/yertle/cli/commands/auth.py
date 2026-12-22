@@ -31,16 +31,35 @@ def _mask_token(token: str) -> str:
     return f"{token[:8]}…{token[-4:]}"
 
 
-def _source_label(source: auth.Source, env_var: str) -> str:
+def _env_state(env_var: str, source: auth.Source) -> str:
+    """Whether an override variable is set, for the list under the status rows.
+
+    Three states, not two: a variable that exists but is empty is ignored by
+    the resolver, and `YERTLE_TOKEN=` in a sourced env file is otherwise an
+    invisible reason for "I set it and nothing changed".
+    """
+    if source is auth.Source.ENV:
+        return "set"
+    if auth.env_var_present(env_var):
+        return "[yellow]set but empty (ignored)[/yellow]"
+    return "[dim]not set[/dim]"
+
+
+def _source_label(source: auth.Source, env_var: str, shadowed: str | None = None) -> str:
     """Human-readable provenance for one resolved key.
 
     Lives in the CLI rather than `shared.auth` because it is presentation:
     the resolver reports *which* source won, this decides how to name it.
+
+    `shadowed` is the config-file value an env var displaced. Naming it is
+    what turns "the URL came from the environment" into "and your saved login
+    points somewhere else".
     """
     if source is auth.Source.FLAG:
         return "from --org"
     if source is auth.Source.ENV:
-        return f"from ${env_var}"
+        label = f"from ${env_var}"
+        return f"{label}, overrides config: {shadowed}" if shadowed else label
     if source is auth.Source.CONFIG:
         return f"from {display_path(auth.CONFIG_PATH)}"
     if source is auth.Source.DEFAULT:
@@ -81,9 +100,19 @@ def status() -> None:
     node_org_value, node_org_source = (
         (node_org.value, node_org.source) if node_org else ("—", auth.Source.LOOKUP)
     )
+    # The shadowed token is a secret too, and gets the same masking.
+    shadowed_token = _mask_token(resolved.shadowed_token) if resolved.shadowed_token else None
     rows = [
-        ("API URL", resolved.api_url, _source_label(resolved.api_url_source, auth.API_URL_ENV_VAR)),
-        ("Token", token_display, _source_label(resolved.token_source, auth.TOKEN_ENV_VAR)),
+        (
+            "API URL",
+            resolved.api_url,
+            _source_label(resolved.api_url_source, auth.API_URL_ENV_VAR, resolved.shadowed_api_url),
+        ),
+        (
+            "Token",
+            token_display,
+            _source_label(resolved.token_source, auth.TOKEN_ENV_VAR, shadowed_token),
+        ),
         ("Org", org.value, _source_label(org.source, ORG_ENV_VAR)),
         ("Node org", node_org_value, _source_label(node_org_source, ORG_ENV_VAR)),
     ]
@@ -100,6 +129,20 @@ def status() -> None:
             f"[dim]({escape(source)})[/dim]",
             soft_wrap=True,
         )
+
+    # Every variable is listed whether or not it is set, so the names are
+    # discoverable from the command people already run to ask "what am I
+    # pointed at". Bare names, no `$`, so one pastes straight after `export`.
+    # Values stay out: the rows above have them, with the token masked.
+    env_vars = [
+        (auth.API_URL_ENV_VAR, resolved.api_url_source),
+        (auth.TOKEN_ENV_VAR, resolved.token_source),
+        (ORG_ENV_VAR, org.source),
+    ]
+    name_width = max(len(name) for name, _ in env_vars)
+    console.print("\n  [bold]Environment overrides[/bold]")
+    for name, source in env_vars:
+        console.print(f"    {name:<{name_width}}  {_env_state(name, source)}")
 
     if resolved.token is None:
         console.print(

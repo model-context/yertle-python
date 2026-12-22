@@ -21,6 +21,7 @@ def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(auth_mod, "CONFIG_PATH", cfg_path)
     monkeypatch.delenv("YERTLE_TOKEN", raising=False)
     monkeypatch.delenv("YERTLE_API_URL", raising=False)
+    monkeypatch.delenv("YERTLE_ORG", raising=False)
     return cfg_path
 
 
@@ -244,3 +245,72 @@ def test_status_shows_a_named_org_for_node_commands(
     out = plain(runner.invoke(app, ["auth", "status"]).output)
 
     assert "Node org not-validated-here (from $YERTLE_ORG)" in out
+
+
+# --- environment overrides ---------------------------------------------------
+
+
+def test_status_lists_every_override_variable_when_none_is_set(isolated_config: Path) -> None:
+    """The names have to be discoverable before anyone has set one."""
+    out = plain(runner.invoke(app, ["auth", "status"]).output)
+
+    assert "Environment overrides" in out
+    assert "YERTLE_API_URL not set" in out
+    assert "YERTLE_TOKEN not set" in out
+    assert "YERTLE_ORG not set" in out
+
+
+def test_status_marks_the_override_variables_that_are_set(
+    isolated_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("YERTLE_API_URL", "http://localhost:8000")
+    monkeypatch.setenv("YERTLE_ORG", "abc12345")
+
+    out = plain(runner.invoke(app, ["auth", "status"]).output)
+
+    assert "YERTLE_API_URL set" in out
+    assert "YERTLE_ORG set" in out
+    assert "YERTLE_TOKEN not set" in out
+
+
+def test_status_flags_an_empty_override_variable_as_ignored(
+    isolated_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`YERTLE_TOKEN=` in a sourced env file: present, and silently skipped."""
+    monkeypatch.setenv("YERTLE_TOKEN", "")
+    monkeypatch.setenv("YERTLE_ORG", "  ")
+
+    out = plain(runner.invoke(app, ["auth", "status"]).output)
+
+    assert "YERTLE_TOKEN set but empty (ignored)" in out
+    assert "YERTLE_ORG set but empty (ignored)" in out
+
+
+def test_status_names_the_config_value_an_env_var_overrides(
+    isolated_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    isolated_config.parent.mkdir(parents=True)
+    isolated_config.write_text(
+        json.dumps({"token": "yrt_config0000000000000000cfgx", "api_url": "https://cfg.example"})
+    )
+    monkeypatch.setenv("YERTLE_API_URL", "http://localhost:8000")
+    monkeypatch.setenv("YERTLE_TOKEN", "yrt_envenvenvenvenvenvenvenvenvx")
+
+    out = plain(runner.invoke(app, ["auth", "status"]).output)
+
+    assert "(from $YERTLE_API_URL, overrides config: https://cfg.example)" in out
+    assert "(from $YERTLE_TOKEN, overrides config: yrt_conf…cfgx)" in out
+    assert "yrt_config0000000000000000cfgx" not in out
+
+
+def test_status_does_not_report_an_override_of_an_identical_value(
+    isolated_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    isolated_config.parent.mkdir(parents=True)
+    isolated_config.write_text(json.dumps({"api_url": "https://cfg.example"}))
+    monkeypatch.setenv("YERTLE_API_URL", "https://cfg.example")
+
+    out = plain(runner.invoke(app, ["auth", "status"]).output)
+
+    assert "(from $YERTLE_API_URL)" in out
+    assert "overrides config" not in out
