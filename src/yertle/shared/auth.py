@@ -87,6 +87,12 @@ class ResolvedCredentials:
     api_url: str
     token_source: Source
     api_url_source: Source
+    # The config-file value an environment variable is overriding, when the
+    # two differ. An env var that wins is otherwise indistinguishable from one
+    # that is the only source, and the mismatch is the interesting case: a
+    # token saved for one backend, a URL exported for another.
+    shadowed_token: str | None = None
+    shadowed_api_url: str | None = None
 
 
 def _read_config() -> dict[str, str]:
@@ -187,8 +193,11 @@ def resolve() -> ResolvedCredentials:
     """
     cfg = _read_config()
 
+    shadowed_token = shadowed_api_url = None
+
     if token := os.environ.get(TOKEN_ENV_VAR):
         token_source = Source.ENV
+        shadowed_token = _shadowed(cfg.get("token"), by=token)
     elif token := cfg.get("token"):
         token_source = Source.CONFIG
     else:
@@ -196,6 +205,7 @@ def resolve() -> ResolvedCredentials:
 
     if api_url := os.environ.get(API_URL_ENV_VAR):
         api_url_source = Source.ENV
+        shadowed_api_url = _shadowed(cfg.get("api_url"), by=api_url)
     elif api_url := cfg.get("api_url"):
         api_url_source = Source.CONFIG
     else:
@@ -206,7 +216,30 @@ def resolve() -> ResolvedCredentials:
         api_url=api_url,
         token_source=token_source,
         api_url_source=api_url_source,
+        shadowed_token=shadowed_token,
+        shadowed_api_url=shadowed_api_url,
     )
+
+
+def _shadowed(configured: str | None, *, by: str) -> str | None:
+    """The config value an env var displaced, or `None` if nothing was lost.
+
+    An env var that repeats the config value overrides nothing worth
+    reporting.
+    """
+    return configured if configured and configured != by else None
+
+
+def env_var_present(name: str) -> bool:
+    """Whether `name` exists in the environment at all, even if empty.
+
+    For `yertle auth status`, which lists the override variables so they are
+    discoverable. Presence is deliberately a different question from the one
+    `resolve()` asks: an empty `YERTLE_TOKEN=` from a sourced env file is
+    present yet ignored, and status says so. It lives here so the credential
+    variables are still only ever read in this module.
+    """
+    return name in os.environ
 
 
 def resolve_credentials() -> tuple[str, str]:
