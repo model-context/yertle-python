@@ -46,7 +46,13 @@ dependencies = [
     #
     # 0.6.x adds `GET /public/orgs/{id}/hierarchy`, an anonymous caller's
     # read of a public org's hierarchy in the member route's shape.
-    "yertle-client>=0.6.0,<0.7.0",
+    #
+    # 0.7.x declares the error responses (401, 403, 404, 409 and 400) on each
+    # operation (yertle#669), so the generated functions return those bodies
+    # parsed instead of raising. Nothing here depends on that either way:
+    # `shared/auth.py` raises for every error status before they see it. The
+    # floor moves so that what is tested is what installs.
+    "yertle-client>=0.7.0,<0.8.0",
     # typer + rich are base, not an extra, so `uv tool install yertle` gives a
     # working CLI. They used to sit behind [cli], which made the most natural
     # install command fail with an ImportError traceback — the package is named
