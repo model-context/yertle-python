@@ -1,6 +1,7 @@
 """Tests for `yertle.public`, against captured `/public` responses."""
 
 import copy
+from http import HTTPStatus
 from typing import Any
 
 import pytest
@@ -202,8 +203,10 @@ def test_locate_refuses_a_malformed_id_before_a_request(public_api: PublicAPI) -
     assert public_api.requests == []
 
 
-def test_locate_raises_on_an_unexpected_response(public_api: PublicAPI) -> None:
+def test_locate_raises_a_422_like_any_other_error_status(public_api: PublicAPI) -> None:
+    """It used to arrive as a RuntimeError quoting the validation model's repr."""
     public_api.serve(f"/public/nodes/{PAYMENTS}", {"detail": []}, status=422)
 
-    with pytest.raises(RuntimeError, match=r"public\.locate"):
+    with pytest.raises(UnexpectedStatus) as excinfo:
         yertle.public.locate(PAYMENTS)
+    assert excinfo.value.status_code == HTTPStatus.UNPROCESSABLE_ENTITY

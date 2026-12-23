@@ -7,9 +7,14 @@ from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 import pytest
+from yertle_client.errors import UnexpectedStatus
 
 from yertle.shared import auth as auth_mod
+
+#: What every client is built with: the hook that raises for an error status.
+_HOOKED = auth_mod._httpx_args(None)  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.fixture
@@ -40,6 +45,7 @@ def test_token_env_alone_defaults_to_prod_url(
         base_url=auth_mod.DEFAULT_API_URL,
         token="yrt_abc",
         raise_on_unexpected_status=True,
+        httpx_args=_HOOKED,
     )
 
 
@@ -57,7 +63,10 @@ def test_both_env_vars_take_precedence_over_config(
         auth_mod.get_client()
 
     mock_factory.assert_called_once_with(
-        base_url="https://env.example", token="env-token", raise_on_unexpected_status=True
+        base_url="https://env.example",
+        token="env-token",
+        raise_on_unexpected_status=True,
+        httpx_args=_HOOKED,
     )
 
 
@@ -78,7 +87,10 @@ def test_env_token_overrides_config_token_but_url_falls_back(
         auth_mod.get_client()
 
     mock_factory.assert_called_once_with(
-        base_url="http://localhost:8000", token="env-token", raise_on_unexpected_status=True
+        base_url="http://localhost:8000",
+        token="env-token",
+        raise_on_unexpected_status=True,
+        httpx_args=_HOOKED,
     )
 
 
@@ -95,7 +107,10 @@ def test_config_only(
         auth_mod.get_client()
 
     mock_factory.assert_called_once_with(
-        base_url="https://cfg.example", token="cfg-token", raise_on_unexpected_status=True
+        base_url="https://cfg.example",
+        token="cfg-token",
+        raise_on_unexpected_status=True,
+        httpx_args=_HOOKED,
     )
 
 
@@ -196,8 +211,7 @@ def test_anonymous_client_needs_no_token(
         auth_mod.get_anonymous_client()
 
     mock_factory.assert_called_once_with(
-        base_url="http://localhost:8000",
-        raise_on_unexpected_status=True,
+        base_url="http://localhost:8000", raise_on_unexpected_status=True, httpx_args=_HOOKED
     )
 
 
@@ -329,3 +343,34 @@ def test_corrupt_config_raises_auth_error_not_traceback(isolated_config: Path) -
 
     with pytest.raises(auth_mod.AuthError, match="not valid JSON"):
         auth_mod.resolve()
+
+
+# -- a failed request is an exception, whatever the spec declares -------------
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 422, 500, 503])
+@pytest.mark.parametrize("anonymous", [False, True])
+def test_any_error_status_raises_with_its_status_and_body(status: int, anonymous: bool) -> None:
+    """Declared or not: yertle-client 0.7.0 declares 401, 403, 404 and 409 on
+    most operations, and returns their bodies parsed instead of raising."""
+    body = {"detail": "the backend's own words"}
+    transport = httpx.MockTransport(lambda _request: httpx.Response(status, json=body))
+    client = (
+        auth_mod.build_anonymous_client("https://api.test", transport=transport)
+        if anonymous
+        else auth_mod.build_client("https://api.test", "yrt_abc", transport=transport)
+    )
+
+    with pytest.raises(UnexpectedStatus) as excinfo:
+        client.get_httpx_client().get("/orgs")
+
+    assert excinfo.value.status_code == status
+    assert json.loads(excinfo.value.content) == body
+
+
+@pytest.mark.parametrize("status", [200, 201, 204])
+def test_a_successful_status_does_not_raise(status: int) -> None:
+    transport = httpx.MockTransport(lambda _request: httpx.Response(status))
+    client = auth_mod.build_client("https://api.test", "yrt_abc", transport=transport)
+
+    assert client.get_httpx_client().get("/orgs").status_code == status

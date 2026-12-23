@@ -189,8 +189,9 @@ def api_errors(*, public: bool = False) -> Iterator[None]:
             die(public_not_found_message())
         die(api_error_message(exc))
     except RuntimeError as exc:
-        # The SDK raises RuntimeError when a documented non-200 (a 422
-        # validation body, say) arrives where a model was expected.
+        # The SDK raises RuntimeError when a successful response is not the
+        # model it expected. A failed one never gets here: every 4xx and 5xx
+        # is an UnexpectedStatus (see `shared/auth.py`).
         die(f"Unexpected response from the API: {exc}")
 
 

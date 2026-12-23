@@ -10,15 +10,12 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-import httpx
 import pytest
 from typer.testing import CliRunner
-from yertle_client.client import AuthenticatedClient
 
 from tests._output import plain
 from tests._public_api import (
     AUTH,
-    BASE_URL,
     CHECKOUT,
     LEDGER,
     ORG,
@@ -29,8 +26,8 @@ from tests._public_api import (
     SCRATCHPAD,
     PublicAPI,
     fixture,
+    install_member,
 )
-from yertle import _client as _client_module
 from yertle.cli.main import app
 from yertle.shared import auth
 
@@ -136,12 +133,7 @@ def test_nodes_tree_json_is_what_a_member_gets(
     _no_token_sent(served)
 
     served.serve(f"/orgs/{ORG}/hierarchy", fixture("hierarchy_member.json"))
-    _client_module._default_client = AuthenticatedClient(  # pyright: ignore[reportPrivateUsage]
-        base_url=BASE_URL,
-        token="yrt_member",
-        raise_on_unexpected_status=True,
-        httpx_args={"transport": httpx.MockTransport(served.handle)},
-    )
+    install_member(served, "yrt_member")
     monkeypatch.setenv(auth.TOKEN_ENV_VAR, "yrt_member")
     member = runner.invoke(app, ["nodes", "tree", "--org", ORG, "--format", "json"])
     assert member.exit_code == 0, member.output
