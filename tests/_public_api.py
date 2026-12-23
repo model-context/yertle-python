@@ -21,10 +21,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
-from yertle_client.client import AuthenticatedClient, Client
 from yertle_client.models import NodeLocationResponse
 
 from yertle import _client as _client_module
+from yertle.shared.auth import build_anonymous_client, build_client
 
 FIXTURES = Path(__file__).parent / "fixtures" / "public"
 
@@ -81,19 +81,14 @@ def location(node_id: str, org_id: str) -> NodeLocationResponse:
 def install() -> PublicAPI:
     """Point `yertle.public` at a fresh `PublicAPI` and return it."""
     api = PublicAPI()
-    _client_module._anonymous_client = Client(  # pyright: ignore[reportPrivateUsage]
-        base_url=BASE_URL,
-        raise_on_unexpected_status=True,
-        httpx_args={"transport": httpx.MockTransport(api.handle)},
+    _client_module._anonymous_client = build_anonymous_client(  # pyright: ignore[reportPrivateUsage]
+        BASE_URL, transport=httpx.MockTransport(api.handle)
     )
     return api
 
 
 def install_member(api: PublicAPI, token: str) -> None:
     """Send `yertle`'s authenticated calls to `api` too, carrying `token`."""
-    _client_module._default_client = AuthenticatedClient(  # pyright: ignore[reportPrivateUsage]
-        base_url=BASE_URL,
-        token=token,
-        raise_on_unexpected_status=True,
-        httpx_args={"transport": httpx.MockTransport(api.handle)},
+    _client_module._default_client = build_client(  # pyright: ignore[reportPrivateUsage]
+        BASE_URL, token, transport=httpx.MockTransport(api.handle)
     )

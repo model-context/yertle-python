@@ -26,8 +26,13 @@ import tempfile
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from yertle_client.client import AuthenticatedClient, Client
+from yertle_client.errors import UnexpectedStatus
+
+if TYPE_CHECKING:
+    import httpx
 
 CONFIG_PATH = Path.home() / ".yertle" / "config.json"
 DEFAULT_API_URL = "https://api.yertle.com"
@@ -256,20 +261,72 @@ def resolve_credentials() -> tuple[str, str]:
     return resolved.token, resolved.api_url
 
 
-def get_client() -> AuthenticatedClient:
-    """Resolve credentials and return a configured `AuthenticatedClient`.
+_ERROR_STATUS = 400
 
-    `raise_on_unexpected_status=True` so non-documented statuses (e.g. 401)
-    surface as exceptions to the caller — see the CLI's error handler in
-    `cli/main.py` which catches `UnexpectedStatus` and renders a URL-aware
-    message.
+
+def _raise_for_error_status(response: httpx.Response) -> None:
+    """Raise `UnexpectedStatus` for any 4xx or 5xx, whatever the spec declares.
+
+    The generated client's own `raise_on_unexpected_status` raises only for a
+    status the backend's OpenAPI spec does not declare, and for one it does
+    declare returns the parsed error body where a result was expected. So
+    which answers were exceptions depended on the spec: when the backend began
+    declaring 401, 403, 404 and 409 (yertle#669, yertle-client 0.7.0), every
+    one of them stopped raising, and the CLI's explanations of them with it.
+
+    Raising here, before the generated code sees the response, makes the rule
+    the SDK's own: a failed request is an exception, carrying the status and
+    the body. That includes 422, which was always declared and used to arrive
+    as a `RuntimeError` quoting a validation model's repr.
     """
-    token, api_url = resolve_credentials()
+    if response.status_code >= _ERROR_STATUS:
+        response.read()
+        raise UnexpectedStatus(response.status_code, response.content)
+
+
+def _httpx_args(transport: httpx.BaseTransport | None) -> dict[str, Any]:
+    args: dict[str, Any] = {"event_hooks": {"response": [_raise_for_error_status]}}
+    if transport is not None:
+        args["transport"] = transport
+    return args
+
+
+def build_client(
+    api_url: str, token: str, *, transport: httpx.BaseTransport | None = None
+) -> AuthenticatedClient:
+    """An `AuthenticatedClient` for `api_url`, configured as every surface expects.
+
+    Every client the package makes is built here or in
+    `build_anonymous_client`, so that they all fail the same way: see
+    `_raise_for_error_status`. `transport` is for tests, which serve captured
+    responses through an `httpx.MockTransport`.
+    """
     return AuthenticatedClient(
         base_url=api_url,
         token=token,
         raise_on_unexpected_status=True,
+        httpx_args=_httpx_args(transport),
     )
+
+
+def build_anonymous_client(api_url: str, *, transport: httpx.BaseTransport | None = None) -> Client:
+    """A `Client` that sends no token; otherwise as `build_client`."""
+    return Client(
+        base_url=api_url,
+        raise_on_unexpected_status=True,
+        httpx_args=_httpx_args(transport),
+    )
+
+
+def get_client() -> AuthenticatedClient:
+    """Resolve credentials and return a configured `AuthenticatedClient`.
+
+    A failed request raises `UnexpectedStatus` (see `_raise_for_error_status`);
+    the CLI's error handler in `cli/_errors.py` catches it and renders a
+    URL-aware message.
+    """
+    token, api_url = resolve_credentials()
+    return build_client(api_url, token)
 
 
 def get_anonymous_client() -> Client:
@@ -280,8 +337,8 @@ def get_anonymous_client() -> Client:
     those routes do not read one, and a request that carries no credential
     cannot leak one to a backend it was not issued by.
 
-    Same `raise_on_unexpected_status=True` as `get_client()`. The public
-    routes answer 404 for an org that is private *or* does not exist, and the
-    CLI needs that 404 as an exception to explain it.
+    Fails the same way as `get_client()`. The public routes answer 404 for an
+    org that is private *or* does not exist, and the CLI needs that 404 as an
+    exception to explain it.
     """
-    return Client(base_url=resolve().api_url, raise_on_unexpected_status=True)
+    return build_anonymous_client(resolve().api_url)

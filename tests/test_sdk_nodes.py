@@ -6,6 +6,7 @@ worth pinning down.
 """
 
 import datetime
+from http import HTTPStatus
 from unittest.mock import patch
 
 import pytest
@@ -212,9 +213,11 @@ def test_locate_refuses_a_too_short_id_before_a_request(public_api: PublicAPI) -
     assert public_api.requests == []
 
 
-def test_locate_raises_on_an_unexpected_response(public_api: PublicAPI) -> None:
+def test_locate_raises_a_422_like_any_other_error_status(public_api: PublicAPI) -> None:
+    """It used to arrive as a RuntimeError quoting the validation model's repr."""
     install_member(public_api, "yrt_member")
     public_api.serve(f"/nodes/{PRIVATE_NODE}", {"detail": []}, status=422)
 
-    with pytest.raises(RuntimeError, match=r"nodes\.locate"):
+    with pytest.raises(UnexpectedStatus) as excinfo:
         yertle.nodes.locate(PRIVATE_NODE)
+    assert excinfo.value.status_code == HTTPStatus.UNPROCESSABLE_ENTITY

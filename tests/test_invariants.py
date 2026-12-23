@@ -257,3 +257,27 @@ def test_mcp_route_maps_stay_read_only() -> None:
         "The catch-all EXCLUDE must come last — route maps are matched in "
         "order, so an EXCLUDE placed first swallows the GET mount."
     )
+
+
+def test_clients_are_built_only_in_shared_auth(source_files: list[Path]) -> None:
+    """Every client is built by `build_client` or `build_anonymous_client`.
+
+    Those attach the hook that raises `UnexpectedStatus` for any 4xx or 5xx. A
+    client constructed anywhere else lacks it, and answers a status the
+    backend's spec declares (401, 403, 404, 409 since yertle-client 0.7.0)
+    with a parsed error body instead of an exception: the CLI then reports
+    "Unexpected response" where it used to explain the failure.
+    """
+    offenders: list[str] = []
+    for path in source_files:
+        if path == AUTH_MODULE:
+            continue
+        for node in ast.walk(_parse(path)):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in ("AuthenticatedClient", "Client")
+            ):
+                offenders.append(f"{_rel(path)}:{node.lineno} constructs {node.func.id}")
+
+    assert not offenders, "Build clients with shared/auth.py:\n" + "\n".join(offenders)

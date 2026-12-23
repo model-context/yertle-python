@@ -44,6 +44,10 @@ if an invariant genuinely needs to change, change it deliberately and say why.
 5. **The MCP server is read-only by construction** — the `RouteMap` filter in
    `mcp/server.py` mounts GET operations and excludes everything else. Keep the
    catch-all `EXCLUDE` route last.
+6. **Clients are built only in `shared/auth.py`** (`build_client`,
+   `build_anonymous_client`). Those attach the hook that raises
+   `UnexpectedStatus` for every 4xx and 5xx. Without it, whether a failed
+   request raises depends on which statuses the backend's spec declares.
 
 ## Conventions
 

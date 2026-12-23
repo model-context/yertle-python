@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from yertle_client.client import AuthenticatedClient, Client
 
-from yertle.shared.auth import DEFAULT_API_URL, get_anonymous_client, get_client
+from yertle.shared.auth import (
+    DEFAULT_API_URL,
+    build_anonymous_client,
+    build_client,
+    get_anonymous_client,
+    get_client,
+)
 
 __all__ = ["anonymous_client", "client", "configure", "get_client"]
 
@@ -58,9 +64,5 @@ def configure(*, token: str, api_url: str | None = None) -> None:
     """
     global _default_client, _anonymous_client  # noqa: PLW0603
     base_url = api_url or DEFAULT_API_URL
-    _default_client = AuthenticatedClient(
-        base_url=base_url,
-        token=token,
-        raise_on_unexpected_status=True,
-    )
-    _anonymous_client = Client(base_url=base_url, raise_on_unexpected_status=True)
+    _default_client = build_client(base_url, token)
+    _anonymous_client = build_anonymous_client(base_url)
